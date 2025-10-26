@@ -1,0 +1,970 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Asthma Monitoring Dashboard</title>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif;
+            background: #0a0a0a;
+            min-height: 100vh;
+            padding: 20px;
+            color: #ffffff;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #1a1a1a 0%, #2d2d2d 100%);
+            border-radius: 20px;
+            padding: 40px;
+            margin-bottom: 20px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+            border: 1px solid #2d2d2d;
+        }
+
+        .header h1 {
+            color: #ffffff;
+            margin-bottom: 10px;
+            font-size: 2.5em;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+        }
+
+        .header p {
+            color: #999999;
+            font-size: 1.1em;
+            font-weight: 400;
+        }
+
+        .controls {
+            background: #1a1a1a;
+            border-radius: 20px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+            border: 1px solid #2d2d2d;
+            display: flex;
+            gap: 15px;
+            align-items: center;
+        }
+
+        .btn {
+            padding: 14px 32px;
+            border: none;
+            border-radius: 12px;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            letter-spacing: 0.3px;
+        }
+
+        .btn-start {
+            background: #ffffff;
+            color: #0a0a0a;
+            box-shadow: 0 4px 12px rgba(255, 255, 255, 0.2);
+        }
+
+        .btn-start:hover {
+            background: #f0f0f0;
+            transform: translateY(-2px);
+            box-shadow: 0 6px 16px rgba(255, 255, 255, 0.3);
+        }
+
+        .btn-stop {
+            background: #2d2d2d;
+            color: #ffffff;
+            border: 1px solid #404040;
+        }
+
+        .btn-stop:hover {
+            background: #3d3d3d;
+            transform: translateY(-2px);
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+        }
+
+        .btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .status {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            color: #cccccc;
+        }
+
+        .status-indicator {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+            box-shadow: 0 0 12px currentColor;
+        }
+
+        .status-idle { background: #666666; }
+        .status-connected { background: #3b82f6; }
+        .status-recording { background: #f59e0b; }
+        .status-analyzing { background: #8b5cf6; }
+        .status-monitoring { background: #10b981; }
+        .status-error { background: #ef4444; }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.6; transform: scale(1.1); }
+        }
+
+        .dashboard {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+
+        .card {
+            background: #1a1a1a;
+            border-radius: 20px;
+            padding: 28px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+            border: 1px solid #2d2d2d;
+            transition: all 0.3s ease;
+        }
+
+        .card:hover {
+            border-color: #404040;
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+        }
+
+        .card h2 {
+            color: #ffffff;
+            margin-bottom: 24px;
+            font-size: 1.4em;
+            font-weight: 600;
+            border-bottom: 2px solid #2d2d2d;
+            padding-bottom: 12px;
+            letter-spacing: -0.3px;
+        }
+
+        .risk-display {
+            text-align: center;
+            padding: 30px;
+        }
+
+        .risk-score {
+            font-size: 5em;
+            font-weight: 700;
+            margin: 20px 0;
+            background: linear-gradient(135deg, #ffffff 0%, #cccccc 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .risk-level {
+            font-size: 1.8em;
+            font-weight: 700;
+            padding: 16px 24px;
+            border-radius: 12px;
+            margin: 20px 0;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+        }
+
+        .risk-LOW { 
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+            color: white;
+            box-shadow: 0 8px 24px rgba(16, 185, 129, 0.3);
+        }
+
+        .risk-MILD { 
+            background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+            color: white;
+            box-shadow: 0 8px 24px rgba(245, 158, 11, 0.3);
+        }
+
+        .risk-MODERATE { 
+            background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
+            color: white;
+            box-shadow: 0 8px 24px rgba(249, 115, 22, 0.3);
+        }
+
+        .risk-HIGH { 
+            background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+            color: white;
+            box-shadow: 0 8px 24px rgba(239, 68, 68, 0.3);
+        }
+
+        .metrics {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+        }
+
+        .metric {
+            background: #0f0f0f;
+            padding: 18px;
+            border-radius: 12px;
+            border: 1px solid #2d2d2d;
+            transition: all 0.3s ease;
+        }
+
+        .metric:hover {
+            border-color: #404040;
+            background: #151515;
+        }
+
+        .metric-label {
+            color: #999999;
+            font-size: 0.85em;
+            margin-bottom: 8px;
+            font-weight: 500;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .metric-value {
+            font-size: 1.8em;
+            font-weight: 700;
+            color: #ffffff;
+        }
+
+        .metric-unit {
+            font-size: 0.6em;
+            color: #666666;
+            font-weight: 500;
+        }
+
+        .chart-container {
+            position: relative;
+            height: 300px;
+        }
+
+        .full-width {
+            grid-column: 1 / -1;
+        }
+
+        .history-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+        }
+
+        .history-table th {
+            background: #0f0f0f;
+            color: #ffffff;
+            padding: 14px;
+            text-align: left;
+            font-weight: 600;
+            font-size: 0.85em;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            border-bottom: 2px solid #2d2d2d;
+        }
+
+        .history-table td {
+            padding: 14px;
+            border-bottom: 1px solid #2d2d2d;
+            color: #cccccc;
+        }
+
+        .history-table tr:hover {
+            background: #0f0f0f;
+        }
+
+        .badge {
+            padding: 6px 12px;
+            border-radius: 8px;
+            font-size: 0.8em;
+            font-weight: 600;
+            letter-spacing: 0.3px;
+            text-transform: uppercase;
+        }
+
+        .badge-LOW { 
+            background: rgba(16, 185, 129, 0.2); 
+            color: #10b981;
+            border: 1px solid rgba(16, 185, 129, 0.3);
+        }
+        
+        .badge-MILD { 
+            background: rgba(245, 158, 11, 0.2); 
+            color: #f59e0b;
+            border: 1px solid rgba(245, 158, 11, 0.3);
+        }
+        
+        .badge-MODERATE { 
+            background: rgba(249, 115, 22, 0.2); 
+            color: #f97316;
+            border: 1px solid rgba(249, 115, 22, 0.3);
+        }
+        
+        .badge-HIGH { 
+            background: rgba(239, 68, 68, 0.2); 
+            color: #ef4444;
+            border: 1px solid rgba(239, 68, 68, 0.3);
+        }
+
+        .no-data {
+            text-align: center;
+            padding: 40px;
+            color: #666666;
+            font-size: 1.1em;
+        }
+
+        /* Scrollbar styling */
+        ::-webkit-scrollbar {
+            width: 10px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #0a0a0a;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #2d2d2d;
+            border-radius: 5px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #404040;
+        }
+
+        @media (max-width: 768px) {
+            .dashboard {
+                grid-template-columns: 1fr;
+            }
+            
+            .metrics {
+                grid-template-columns: 1fr;
+            }
+            
+            .controls {
+                flex-direction: column;
+            }
+
+            .header h1 {
+                font-size: 2em;
+            }
+
+            .risk-score {
+                font-size: 4em;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <div class="header">
+            <h1>Asthma Monitoring Dashboard</h1>
+            <p>Real-time respiratory health monitoring system</p>
+        </div>
+
+        <!-- Controls -->
+        <div class="controls">
+            <button id="startBtn" class="btn btn-start" onclick="startMonitoring()">
+                Start Monitoring
+            </button>
+            <button id="stopBtn" class="btn btn-stop" onclick="stopMonitoring()" disabled>
+                Stop Monitoring
+            </button>
+            <div class="status">
+                <div id="statusIndicator" class="status-indicator status-idle"></div>
+                <span id="statusText">System ready</span>
+            </div>
+        </div>
+
+        <!-- Dashboard -->
+        <div class="dashboard">
+            <!-- Current Risk -->
+            <div class="card">
+                <h2>Current Risk Assessment</h2>
+                <div class="risk-display">
+                    <div id="riskScore" class="risk-score">--</div>
+                    <div id="riskLevel" class="risk-level risk-LOW">NO DATA</div>
+                    <div id="timestamp" style="color: #999; margin-top: 10px;">--</div>
+                </div>
+            </div>
+
+            <!-- Breathing Detection -->
+            <div class="card">
+                <h2>Breathing Detection</h2>
+                <div class="chart-container">
+                    <canvas id="breathingChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Risk Trend Chart -->
+            <div class="card full-width">
+                <h2>Risk Score Trend</h2>
+                <div class="chart-container">
+                    <canvas id="trendChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Component Scores Chart -->
+            <div class="card">
+                <h2>Component Scores</h2>
+                <div class="chart-container">
+                    <canvas id="componentChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Detection Info -->
+            <div class="card">
+                <h2>Detection Information</h2>
+                <div class="metrics">
+                    <div class="metric">
+                        <div class="metric-label">Breaths Detected</div>
+                        <div class="metric-value" id="breathCount">--</div>
+                    </div>
+                    <div class="metric">
+                        <div class="metric-label">Coughs Filtered</div>
+                        <div class="metric-value" id="coughCount">--</div>
+                    </div>
+                    <div class="metric">
+                        <div class="metric-label">Wheeze Segments</div>
+                        <div class="metric-value" id="wheezeSegments">--</div>
+                    </div>
+                    <div class="metric">
+                        <div class="metric-label">Cycle Number</div>
+                        <div class="metric-value" id="cycleNumber">--</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- History -->
+            <div class="card full-width">
+                <h2>Analysis History</h2>
+                <div id="historyContainer">
+                    <div class="no-data">No analysis data yet. Start monitoring to begin.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Socket.IO connection
+        const socket = io();
+
+        // Charts
+        let trendChart = null;
+        let componentChart = null;
+        let breathingChart = null;
+
+        // Initialize charts
+        function initCharts() {
+            // Common chart options for dark theme
+            Chart.defaults.color = '#999999';
+            Chart.defaults.borderColor = '#2d2d2d';
+            
+            // Trend chart
+            const trendCtx = document.getElementById('trendChart').getContext('2d');
+            trendChart = new Chart(trendCtx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Risk Score',
+                        data: [],
+                        borderColor: '#ffffff',
+                        backgroundColor: 'rgba(255, 255, 255, 0.1)',
+                        tension: 0.4,
+                        fill: true,
+                        borderWidth: 2,
+                        pointRadius: 4,
+                        pointBackgroundColor: '#ffffff',
+                        pointBorderColor: '#0a0a0a',
+                        pointBorderWidth: 2,
+                        pointHoverRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            max: 100,
+                            grid: {
+                                color: '#2d2d2d',
+                                drawBorder: false
+                            },
+                            ticks: {
+                                color: '#999999',
+                                font: {
+                                    size: 12,
+                                    weight: '500'
+                                }
+                            }
+                        },
+                        x: {
+                            grid: {
+                                color: '#2d2d2d',
+                                drawBorder: false
+                            },
+                            ticks: {
+                                color: '#999999',
+                                font: {
+                                    size: 12,
+                                    weight: '500'
+                                }
+                            }
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            backgroundColor: '#1a1a1a',
+                            titleColor: '#ffffff',
+                            bodyColor: '#cccccc',
+                            borderColor: '#2d2d2d',
+                            borderWidth: 1,
+                            padding: 12,
+                            displayColors: false,
+                            titleFont: {
+                                size: 14,
+                                weight: 'bold'
+                            },
+                            bodyFont: {
+                                size: 13
+                            }
+                        }
+                    }
+                }
+            });
+
+            // Component chart
+            const componentCtx = document.getElementById('componentChart').getContext('2d');
+            componentChart = new Chart(componentCtx, {
+                type: 'bar',
+                data: {
+                    labels: ['Wheezing', 'Breathing', 'E/I Ratio', 'Intensity'],
+                    datasets: [{
+                        label: 'Score',
+                        data: [0, 0, 0, 0],
+                        backgroundColor: [
+                            'rgba(239, 68, 68, 0.8)',
+                            'rgba(59, 130, 246, 0.8)',
+                            'rgba(245, 158, 11, 0.8)',
+                            'rgba(16, 185, 129, 0.8)'
+                        ],
+                        borderColor: [
+                            '#ef4444',
+                            '#3b82f6',
+                            '#f59e0b',
+                            '#10b981'
+                        ],
+                        borderWidth: 2,
+                        borderRadius: 8
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            max: 100,
+                            grid: {
+                                color: '#2d2d2d',
+                                drawBorder: false
+                            },
+                            ticks: {
+                                color: '#999999',
+                                font: {
+                                    size: 12,
+                                    weight: '500'
+                                }
+                            }
+                        },
+                        x: {
+                            grid: {
+                                display: false
+                            },
+                            ticks: {
+                                color: '#999999',
+                                font: {
+                                    size: 11,
+                                    weight: '600'
+                                }
+                            }
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            backgroundColor: '#1a1a1a',
+                            titleColor: '#ffffff',
+                            bodyColor: '#cccccc',
+                            borderColor: '#2d2d2d',
+                            borderWidth: 1,
+                            padding: 12,
+                            displayColors: false,
+                            titleFont: {
+                                size: 14,
+                                weight: 'bold'
+                            },
+                            bodyFont: {
+                                size: 13
+                            }
+                        }
+                    }
+                }
+            });
+
+            // Breathing detection chart
+            const breathingCtx = document.getElementById('breathingChart').getContext('2d');
+            breathingChart = new Chart(breathingCtx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [
+                        {
+                            label: 'Filtered (100-2000 Hz)',
+                            data: [],
+                            borderColor: 'rgba(100, 181, 246, 0.5)',
+                            backgroundColor: 'rgba(100, 181, 246, 0.1)',
+                            tension: 0,
+                            fill: true,
+                            borderWidth: 1,
+                            pointRadius: 0
+                        },
+                        {
+                            label: 'Envelope',
+                            data: [],
+                            borderColor: '#3b82f6',
+                            backgroundColor: 'transparent',
+                            tension: 0.4,
+                            fill: false,
+                            borderWidth: 2,
+                            pointRadius: 0
+                        },
+                        {
+                            label: 'Breaths',
+                            data: [],
+                            borderColor: 'transparent',
+                            backgroundColor: '#10b981',
+                            pointRadius: 6,
+                            pointHoverRadius: 8,
+                            showLine: false
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        mode: 'index',
+                        intersect: false
+                    },
+                    scales: {
+                        y: {
+                            title: {
+                                display: true,
+                                text: 'Amplitude',
+                                color: '#999999',
+                                font: {
+                                    size: 12,
+                                    weight: '600'
+                                }
+                            },
+                            grid: {
+                                color: '#2d2d2d',
+                                drawBorder: false
+                            },
+                            ticks: {
+                                color: '#999999',
+                                font: {
+                                    size: 12,
+                                    weight: '500'
+                                }
+                            }
+                        },
+                        x: {
+                            type: 'linear',
+                            title: {
+                                display: true,
+                                text: 'Time (seconds)',
+                                color: '#999999',
+                                font: {
+                                    size: 12,
+                                    weight: '600'
+                                }
+                            },
+                            grid: {
+                                color: '#2d2d2d',
+                                drawBorder: false
+                            },
+                            ticks: {
+                                color: '#999999',
+                                font: {
+                                    size: 12,
+                                    weight: '500'
+                                }
+                            }
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            display: true,
+                            position: 'top',
+                            labels: {
+                                color: '#999999',
+                                font: {
+                                    size: 11
+                                },
+                                usePointStyle: true,
+                                padding: 15
+                            }
+                        },
+                        tooltip: {
+                            backgroundColor: '#1a1a1a',
+                            titleColor: '#ffffff',
+                            bodyColor: '#cccccc',
+                            borderColor: '#2d2d2d',
+                            borderWidth: 1,
+                            padding: 12,
+                            displayColors: true,
+                            titleFont: {
+                                size: 14,
+                                weight: 'bold'
+                            },
+                            bodyFont: {
+                                size: 13
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // Update display with new analysis
+        function updateDisplay(data) {
+            console.log('Updating display with data:', data);
+            
+            // Risk display
+            document.getElementById('riskScore').textContent = data.total_score.toFixed(1);
+            const riskLevel = document.getElementById('riskLevel');
+            riskLevel.textContent = data.risk_level;
+            riskLevel.className = 'risk-level risk-' + data.risk_level;
+
+            // Timestamp
+            const date = new Date(data.timestamp);
+            document.getElementById('timestamp').textContent = date.toLocaleString();
+
+            // Detection info
+            document.getElementById('breathCount').textContent = data.breath_count;
+            document.getElementById('coughCount').textContent = data.cough_count;
+            document.getElementById('wheezeSegments').textContent = data.wheeze_segments;
+            document.getElementById('cycleNumber').textContent = data.cycle || '--';
+
+            // Update component chart
+            componentChart.data.datasets[0].data = [
+                data.wheeze_score,
+                data.breath_score,
+                data.ei_score,
+                data.intensity_score
+            ];
+            componentChart.update();
+        }
+
+        // Update trend chart
+        function updateTrendChart(history) {
+            console.log('Updating trend chart with history:', history);
+            const labels = history.map((item, index) => `#${item.cycle || index + 1}`);
+            const scores = history.map(item => item.total_score);
+
+            console.log('Trend chart labels:', labels);
+            console.log('Trend chart scores:', scores);
+
+            trendChart.data.labels = labels;
+            trendChart.data.datasets[0].data = scores;
+            trendChart.update();
+        }
+
+        // Update breathing chart with waveform data
+        function updateBreathingChart(data) {
+            console.log('Updating breathing chart with waveform data:', data);
+            
+            if (!data.breathing_waveform) {
+                console.log('No waveform data available');
+                return;
+            }
+            
+            const waveform = data.breathing_waveform;
+            
+            // Create data points for each dataset
+            const filteredData = waveform.time.map((t, i) => ({
+                x: t,
+                y: waveform.filtered[i]
+            }));
+            
+            const envelopeData = waveform.time.map((t, i) => ({
+                x: t,
+                y: waveform.envelope[i]
+            }));
+            
+            const peaksData = waveform.peaks_time.map((t, i) => ({
+                x: t,
+                y: waveform.peaks_value[i]
+            }));
+            
+            console.log('Filtered data points:', filteredData.length);
+            console.log('Peaks detected:', peaksData.length);
+            
+            // Update chart datasets
+            breathingChart.data.datasets[0].data = filteredData;
+            breathingChart.data.datasets[1].data = envelopeData;
+            breathingChart.data.datasets[2].data = peaksData;
+            
+            breathingChart.update();
+        }
+
+        // Update history table
+        function updateHistory(history) {
+            const container = document.getElementById('historyContainer');
+            
+            if (history.length === 0) {
+                container.innerHTML = '<div class="no-data">No analysis data yet.</div>';
+                return;
+            }
+
+            let html = '<table class="history-table">';
+            html += '<thead><tr><th>Cycle</th><th>Time</th><th>Risk Level</th><th>Score</th><th>Wheezing</th><th>Breathing</th></tr></thead>';
+            html += '<tbody>';
+
+            history.slice().reverse().slice(0, 10).forEach(item => {
+                const date = new Date(item.timestamp);
+                const time = date.toLocaleTimeString();
+                html += `<tr>
+                    <td>#${item.cycle || '--'}</td>
+                    <td>${time}</td>
+                    <td><span class="badge badge-${item.risk_level}">${item.risk_level}</span></td>
+                    <td>${item.total_score.toFixed(1)}</td>
+                    <td>${item.wheeze_segments} segments</td>
+                    <td>${item.breathing_rate ? item.breathing_rate.toFixed(1) + ' /min' : '--'}</td>
+                </tr>`;
+            });
+
+            html += '</tbody></table>';
+            container.innerHTML = html;
+        }
+
+        // Start monitoring
+        async function startMonitoring() {
+            try {
+                const response = await fetch('/api/start', { method: 'POST' });
+                const data = await response.json();
+                
+                if (response.ok) {
+                    document.getElementById('startBtn').disabled = true;
+                    document.getElementById('stopBtn').disabled = false;
+                } else {
+                    alert('Error: ' + data.error);
+                }
+            } catch (error) {
+                alert('Error starting monitoring: ' + error);
+            }
+        }
+
+        // Stop monitoring
+        async function stopMonitoring() {
+            try {
+                const response = await fetch('/api/stop', { method: 'POST' });
+                const data = await response.json();
+                
+                if (response.ok) {
+                    document.getElementById('startBtn').disabled = false;
+                    document.getElementById('stopBtn').disabled = true;
+                } else {
+                    alert('Error: ' + data.error);
+                }
+            } catch (error) {
+                alert('Error stopping monitoring: ' + error);
+            }
+        }
+
+        // Socket.IO event handlers
+        socket.on('connect', () => {
+            console.log('Connected to server');
+            loadHistory();
+        });
+
+        socket.on('status_update', (status) => {
+            const indicator = document.getElementById('statusIndicator');
+            const text = document.getElementById('statusText');
+            
+            indicator.className = 'status-indicator status-' + status.status;
+            text.textContent = status.message;
+        });
+
+        socket.on('new_analysis', (data) => {
+            console.log('New analysis:', data);
+            updateDisplay(data);
+            
+            // Update breathing chart with new waveform data
+            if (data.breathing_waveform) {
+                updateBreathingChart(data);
+            }
+            
+            loadHistory();
+        });
+
+        // Load history
+        async function loadHistory() {
+            try {
+                console.log('Loading history...');
+                const response = await fetch('/api/history?limit=20');
+                const history = await response.json();
+                
+                console.log('History loaded:', history);
+                
+                if (history.length > 0) {
+                    console.log('Updating displays with', history.length, 'items');
+                    const latestData = history[history.length - 1];
+                    updateDisplay(latestData);
+                    updateTrendChart(history);
+                    
+                    // Update breathing chart with latest waveform data
+                    if (latestData.breathing_waveform) {
+                        updateBreathingChart(latestData);
+                    }
+                    
+                    updateHistory(history);
+                } else {
+                    console.log('No history data available');
+                }
+            } catch (error) {
+                console.error('Error loading history:', error);
+            }
+        }
+
+        // Initialize on page load
+        window.addEventListener('load', () => {
+            initCharts();
+            loadHistory();
+        });
+    </script>
+</body>
+</html>
